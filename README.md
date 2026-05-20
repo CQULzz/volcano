@@ -32,10 +32,10 @@ and projects them onto the terrain with `z = terrain_height(x, y)`.
 
 ```text
 .
-├── draw_volcano_platform.py              # Main two-frustum scene and static plots
-├── vtk_xytheta_viewer.py                 # GPU-backed interactive X-Y-Theta viewer
+├── generate_two_frustum_traversability.py      # Main two-frustum scene and static plots
+├── view_two_frustum_traversability_vtk.py      # GPU-backed X-Y-Theta viewer
 ├── legacy_single_frustum/
-│   ├── draw_volcano_platform.py          # Preserved single-frustum version
+│   ├── generate_single_frustum_traversability.py
 │   └── README.md
 ├── README.md
 └── .gitignore
@@ -71,19 +71,19 @@ Generate the default two-frustum terrain, the `x-y-theta` traversability volume,
 and the synchronized `x-y-z` path projection:
 
 ```bash
-python3 draw_volcano_platform.py --make-xytheta
+python3 generate_two_frustum_traversability.py --make-xytheta
 ```
 
 Open Matplotlib windows so you can rotate the figures yourself:
 
 ```bash
-python3 draw_volcano_platform.py --make-xytheta --show
+python3 generate_two_frustum_traversability.py --make-xytheta --show
 ```
 
 Open the VTK GPU viewer:
 
 ```bash
-python3 vtk_xytheta_viewer.py
+python3 view_two_frustum_traversability_vtk.py
 ```
 
 ## Default Outputs
@@ -91,18 +91,18 @@ python3 vtk_xytheta_viewer.py
 The main script writes these files by default:
 
 ```text
-two_frustums_scene.png
-traversability_xytheta_volume.png
-traversability_xyz_path.png
+two_frustum_terrain.png
+two_frustum_xytheta_traversability.png
+two_frustum_xyz_path_projection.png
 ```
 
-`two_frustums_scene.png` shows the two smooth frustums on the large plane.
+`two_frustum_terrain.png` shows the two smooth frustums on the large plane.
 
-`traversability_xytheta_volume.png` shows the `x-y-theta` traversability volume.
+`two_frustum_xytheta_traversability.png` shows the `x-y-theta` traversability volume.
 Green voxels are traversable and red voxels are not traversable. The red line is
 the A* path.
 
-`traversability_xyz_path.png` shows the same A* path projected back onto the
+`two_frustum_xyz_path_projection.png` shows the same A* path projected back onto the
 actual `x-y-z` terrain surface.
 
 ## Two-Frustum Defaults
@@ -126,7 +126,7 @@ The default plane half extent is `9.0`, so the full plane spans
 You can change the two frustums from the command line:
 
 ```bash
-python3 draw_volcano_platform.py --make-xytheta \
+python3 generate_two_frustum_traversability.py --make-xytheta \
   --left-center -4.5 0 \
   --right-center 4.5 0 \
   --left-base-radius 2.6 \
@@ -182,7 +182,7 @@ The current defaults are:
 For a smoother saved terrain image:
 
 ```bash
-python3 draw_volcano_platform.py \
+python3 generate_two_frustum_traversability.py \
   --frustum-radial-samples 260 \
   --frustum-angular-samples 360
 ```
@@ -190,7 +190,7 @@ python3 draw_volcano_platform.py \
 For faster interactive Matplotlib rotation, reduce them:
 
 ```bash
-python3 draw_volcano_platform.py --show \
+python3 generate_two_frustum_traversability.py --show \
   --frustum-radial-samples 90 \
   --frustum-angular-samples 120
 ```
@@ -222,7 +222,7 @@ direction must match the state's `theta`. The default is `25` degrees. You can
 try strict mode:
 
 ```bash
-python3 draw_volcano_platform.py --make-xytheta \
+python3 generate_two_frustum_traversability.py --make-xytheta \
   --xytheta-heading-tolerance 0
 ```
 
@@ -243,7 +243,7 @@ goal  = ( 4.5, 0.0, 0 deg)
 You can override them:
 
 ```bash
-python3 draw_volcano_platform.py --make-xytheta \
+python3 generate_two_frustum_traversability.py --make-xytheta \
   --xytheta-path-start -4.5 0 0 \
   --xytheta-path-goal 4.5 0 0
 ```
@@ -260,13 +260,13 @@ The VTK viewer uses the same terrain and traversability logic as the static
 Matplotlib script, but renders the volume through VTK.
 
 ```bash
-python3 vtk_xytheta_viewer.py
+python3 view_two_frustum_traversability_vtk.py
 ```
 
 Useful opacity options:
 
 ```bash
-python3 vtk_xytheta_viewer.py \
+python3 view_two_frustum_traversability_vtk.py \
   --traversable-alpha 0.04 \
   --untraversable-alpha 0.85
 ```
@@ -286,7 +286,7 @@ legacy_single_frustum/
 Run it from the repository root:
 
 ```bash
-python3 legacy_single_frustum/draw_volcano_platform.py --make-xytheta
+python3 legacy_single_frustum/generate_single_frustum_traversability.py --make-xytheta
 ```
 
 ## Validation Commands
@@ -294,15 +294,15 @@ python3 legacy_single_frustum/draw_volcano_platform.py --make-xytheta
 Run syntax checks:
 
 ```bash
-python3 -m py_compile draw_volcano_platform.py
-python3 -m py_compile vtk_xytheta_viewer.py
-python3 -m py_compile legacy_single_frustum/draw_volcano_platform.py
+python3 -m py_compile generate_two_frustum_traversability.py
+python3 -m py_compile view_two_frustum_traversability_vtk.py
+python3 -m py_compile legacy_single_frustum/generate_single_frustum_traversability.py
 ```
 
 Generate the default static outputs:
 
 ```bash
-python3 draw_volcano_platform.py --make-xytheta
+python3 generate_two_frustum_traversability.py --make-xytheta
 ```
 
 ## Notes on Matplotlib Performance

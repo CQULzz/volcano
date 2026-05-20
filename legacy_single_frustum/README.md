@@ -6,7 +6,7 @@ two-frustum scene.
 Run from the project root:
 
 ```bash
-python3 volcano_3d_redraw/legacy_single_frustum/draw_volcano_platform.py --make-xytheta
+python3 volcano_3d_redraw/legacy_single_frustum/generate_single_frustum_traversability.py --make-xytheta
 ```
 
 Use `--show` if you want the Matplotlib windows to stay open for rotation.

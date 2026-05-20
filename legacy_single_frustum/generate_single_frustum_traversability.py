@@ -535,7 +535,7 @@ def draw_xytheta(
 def parse_args() -> argparse.Namespace:
     here = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description="Legacy single-frustum terrain and traversability drawing script.")
-    parser.add_argument("-o", "--output", type=Path, default=here / "simple_truncated_cone_with_ground.png")
+    parser.add_argument("-o", "--output", type=Path, default=here / "single_frustum_terrain.png")
     parser.add_argument("--center", type=float, nargs=2, default=DEFAULT_CENTER, metavar=("X", "Y"))
     parser.add_argument("--base-radius", type=float, default=DEFAULT_BASE_RADIUS)
     parser.add_argument("--top-radius", type=float, default=DEFAULT_TOP_RADIUS)
@@ -552,7 +552,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--show", action="store_true")
 
     parser.add_argument("--make-xytheta", action="store_true")
-    parser.add_argument("--xytheta-output", type=Path, default=here / "traversability_xytheta_volume.png")
+    parser.add_argument("--xytheta-output", type=Path, default=here / "single_frustum_xytheta_traversability.png")
     parser.add_argument("--xytheta-grid-size", type=int, default=DEFAULT_XYTHETA_GRID_SIZE)
     parser.add_argument("--xytheta-theta-samples", type=int, default=DEFAULT_XYTHETA_THETA_SAMPLES)
     parser.add_argument("--traversability-threshold", type=float, default=DEFAULT_TRAVERSABILITY_THRESHOLD)
@@ -562,7 +562,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--xytheta-heading-tolerance", type=float, default=DEFAULT_HEADING_TOLERANCE)
     parser.add_argument("--xytheta-elevation", type=float, default=24.0)
     parser.add_argument("--xytheta-azimuth", type=float, default=-58.0)
-    parser.add_argument("--xyz-output", type=Path, default=here / "traversability_xyz_path.png")
+    parser.add_argument("--xyz-output", type=Path, default=here / "single_frustum_xyz_path_projection.png")
     parser.add_argument("--no-sync-xyz", action="store_true")
     return parser.parse_args()
 

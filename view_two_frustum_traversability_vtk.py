@@ -9,7 +9,7 @@ from pathlib import Path
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk
 
-import draw_volcano_platform as terrain
+import generate_two_frustum_traversability as terrain
 
 
 def make_volume_actor(

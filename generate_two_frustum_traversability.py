@@ -44,7 +44,7 @@ DEFAULT_XYTHETA_UNTRAVERSABLE_ALPHA = 0.68
 DEFAULT_XYTHETA_PATH_COLOR = "#d92525"
 DEFAULT_XYTHETA_PATH_WIDTH = 6.0
 DEFAULT_XYTHETA_HEADING_TOLERANCE = 25.0
-DEFAULT_XYZ_PATH_OUTPUT = "traversability_xyz_path.png"
+DEFAULT_XYZ_PATH_OUTPUT = "two_frustum_xyz_path_projection.png"
 HEADING_EPSILON = 1e-9
 
 
@@ -721,8 +721,8 @@ def build_cones_from_args(args: argparse.Namespace) -> tuple[ConeSpec, ConeSpec]
 
 
 def parse_args() -> argparse.Namespace:
-    default_output = Path(__file__).with_name("two_frustums_scene.png")
-    default_xytheta_output = Path(__file__).with_name("traversability_xytheta_volume.png")
+    default_output = Path(__file__).with_name("two_frustum_terrain.png")
+    default_xytheta_output = Path(__file__).with_name("two_frustum_xytheta_traversability.png")
     default_xyz_path_output = Path(__file__).with_name(DEFAULT_XYZ_PATH_OUTPUT)
     parser = argparse.ArgumentParser(description="Draw a two-frustum terrain and traversability maps.")
     parser.add_argument("-o", "--output", type=Path, default=default_output, help="Base X-Y-Z terrain image path.")
