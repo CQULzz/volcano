@@ -1,48 +1,313 @@
 # Volcano Frustum Traversability
 
-Python scripts for building smooth frustum terrain scenes and visualizing
-directional traversability in `x-y-theta` space.
+This repository contains Python tools for building smooth truncated-cone
+terrain and visualizing heading-dependent traversability in `x-y-theta` space.
+It started as a simple volcano-like platform drawing script and now includes a
+two-platform scene, A* path search in a 3D traversability grid, synchronized
+terrain projection, and an optional GPU-backed VTK viewer.
 
-## Main Two-Frustum Scene
+## What This Project Does
 
-Generate the two-platform terrain, the `x-y-theta` traversability volume, and
-the synchronized `x-y-z` path projection:
+The main script builds a large flat plane with two smooth frustums. Each
+frustum has:
+
+- a flat circular top platform
+- a sloped side surface
+- a smooth blend from top platform to slope
+- a smooth blend from slope to the ground plane
+
+The script then computes traversability for every `(x, y, theta)` state. Here,
+`theta` is the travel heading. A state is traversable when the directional
+height derivative along the heading is smaller than a threshold:
+
+```text
+abs(dz/dx * cos(theta) + dz/dy * sin(theta)) <= threshold
+```
+
+An A* planner searches inside this 3D boolean volume. The synchronized `x-y-z`
+plot does not re-plan; it takes the `(x, y)` points from the `x-y-theta` path
+and projects them onto the terrain with `z = terrain_height(x, y)`.
+
+## Repository Layout
+
+```text
+.
+├── draw_volcano_platform.py              # Main two-frustum scene and static plots
+├── vtk_xytheta_viewer.py                 # GPU-backed interactive X-Y-Theta viewer
+├── legacy_single_frustum/
+│   ├── draw_volcano_platform.py          # Preserved single-frustum version
+│   └── README.md
+├── README.md
+└── .gitignore
+```
+
+Generated images and GIFs are ignored by git. Running the scripts will create
+PNG outputs locally, but those files are intentionally not committed.
+
+## Requirements
+
+Required for the static Matplotlib workflow:
+
+```bash
+python3 -m pip install numpy matplotlib
+```
+
+Optional for the real-time GPU viewer:
+
+```bash
+python3 -m pip install vtk
+```
+
+## Quick Start
+
+Clone the repository:
+
+```bash
+git clone git@github.com:CQULzz/volcano.git
+cd volcano
+```
+
+Generate the default two-frustum terrain, the `x-y-theta` traversability volume,
+and the synchronized `x-y-z` path projection:
 
 ```bash
 python3 draw_volcano_platform.py --make-xytheta
 ```
 
-Open Matplotlib windows for manual rotation:
+Open Matplotlib windows so you can rotate the figures yourself:
 
 ```bash
 python3 draw_volcano_platform.py --make-xytheta --show
 ```
 
-Open the GPU-backed VTK viewer:
+Open the VTK GPU viewer:
 
 ```bash
 python3 vtk_xytheta_viewer.py
 ```
 
-## Legacy Single-Frustum Scene
+## Default Outputs
 
-The previous single-platform version is kept in:
+The main script writes these files by default:
+
+```text
+two_frustums_scene.png
+traversability_xytheta_volume.png
+traversability_xyz_path.png
+```
+
+`two_frustums_scene.png` shows the two smooth frustums on the large plane.
+
+`traversability_xytheta_volume.png` shows the `x-y-theta` traversability volume.
+Green voxels are traversable and red voxels are not traversable. The red line is
+the A* path.
+
+`traversability_xyz_path.png` shows the same A* path projected back onto the
+actual `x-y-z` terrain surface.
+
+## Two-Frustum Defaults
+
+The default scene uses two non-overlapping platforms:
+
+| Parameter | Left frustum | Right frustum |
+| --- | ---: | ---: |
+| center | `(-4.5, 0.0)` | `(4.5, 0.0)` |
+| base radius | `2.6` | `2.2` |
+| top radius | `0.9` | `0.75` |
+| height | `2.4` | `2.0` |
+| base blend | `0.45` | `0.4` |
+| top blend | `0.35` | `0.3` |
+
+The default plane half extent is `9.0`, so the full plane spans
+`[-9, 9] x [-9, 9]`.
+
+## Geometry Parameters
+
+You can change the two frustums from the command line:
+
+```bash
+python3 draw_volcano_platform.py --make-xytheta \
+  --left-center -4.5 0 \
+  --right-center 4.5 0 \
+  --left-base-radius 2.6 \
+  --left-top-radius 0.9 \
+  --left-height 2.4 \
+  --right-base-radius 2.2 \
+  --right-top-radius 0.75 \
+  --right-height 2.0
+```
+
+Available geometry options:
+
+```text
+--left-center X Y
+--right-center X Y
+--left-base-radius VALUE
+--left-top-radius VALUE
+--left-height VALUE
+--left-base-blend VALUE
+--left-top-blend VALUE
+--right-base-radius VALUE
+--right-top-radius VALUE
+--right-height VALUE
+--right-base-blend VALUE
+--right-top-blend VALUE
+--plane-half-extent VALUE
+```
+
+The script rejects overlapping frustums. If the distance between centers is not
+larger than the sum of the two base radii, it raises an error and asks you to
+adjust the centers or radii.
+
+## Terrain Rendering Resolution
+
+The large ground plane and the frustum surfaces are controlled separately.
+This keeps the flat plane lightweight while making the circular platforms and
+slopes smoother.
+
+```text
+--surface-samples             flat ground-plane mesh resolution
+--frustum-radial-samples      radial resolution for each frustum
+--frustum-angular-samples     angular resolution for each frustum
+```
+
+The current defaults are:
+
+```text
+--surface-samples 90
+--frustum-radial-samples 180
+--frustum-angular-samples 240
+```
+
+For a smoother saved terrain image:
+
+```bash
+python3 draw_volcano_platform.py \
+  --frustum-radial-samples 260 \
+  --frustum-angular-samples 360
+```
+
+For faster interactive Matplotlib rotation, reduce them:
+
+```bash
+python3 draw_volcano_platform.py --show \
+  --frustum-radial-samples 90 \
+  --frustum-angular-samples 120
+```
+
+## Traversability Parameters
+
+The most important traversability options are:
+
+```text
+--make-xytheta
+--traversability-threshold VALUE
+--xytheta-grid-size VALUE
+--xytheta-theta-samples VALUE
+--xytheta-heading-tolerance VALUE
+```
+
+`--traversability-threshold` controls the maximum allowed directional slope.
+Smaller values make the terrain stricter. Larger values make more states
+traversable.
+
+`--xytheta-grid-size` controls the `x-y` resolution of the traversability
+volume. Larger values make the A* grid more detailed but slower.
+
+`--xytheta-theta-samples` controls the number of heading slices between
+`0` and `360` degrees.
+
+`--xytheta-heading-tolerance` controls how closely the actual grid movement
+direction must match the state's `theta`. The default is `25` degrees. You can
+try strict mode:
+
+```bash
+python3 draw_volcano_platform.py --make-xytheta \
+  --xytheta-heading-tolerance 0
+```
+
+Strict mode may fail to find a path on the default Cartesian 8-neighbor grid.
+That means the discrete model has no connected route under the exact heading
+constraint, not that the height derivative formula changed.
+
+## Custom Start and Goal
+
+By default, the path starts at the left platform top center and ends at the
+right platform top center:
+
+```text
+start = (-4.5, 0.0, 0 deg)
+goal  = ( 4.5, 0.0, 0 deg)
+```
+
+You can override them:
+
+```bash
+python3 draw_volcano_platform.py --make-xytheta \
+  --xytheta-path-start -4.5 0 0 \
+  --xytheta-path-goal 4.5 0 0
+```
+
+The three values are:
+
+```text
+X Y THETA_DEGREES
+```
+
+## VTK GPU Viewer
+
+The VTK viewer uses the same terrain and traversability logic as the static
+Matplotlib script, but renders the volume through VTK.
+
+```bash
+python3 vtk_xytheta_viewer.py
+```
+
+Useful opacity options:
+
+```bash
+python3 vtk_xytheta_viewer.py \
+  --traversable-alpha 0.04 \
+  --untraversable-alpha 0.85
+```
+
+If the green traversable volume blocks the view, lower `--traversable-alpha`.
+If the red untraversable regions are too faint, increase
+`--untraversable-alpha`.
+
+## Legacy Single-Frustum Version
+
+The earlier single-platform version is preserved in:
 
 ```text
 legacy_single_frustum/
 ```
 
-Run it with:
+Run it from the repository root:
 
 ```bash
 python3 legacy_single_frustum/draw_volcano_platform.py --make-xytheta
 ```
 
-## Notes
+## Validation Commands
 
-- A* path search runs in the 3D `x-y-theta` traversability array.
-- `theta` represents the movement heading.
-- `--xytheta-heading-tolerance` controls how strictly movement direction must
-  match `theta`.
-- The synchronized `x-y-z` red path is projected directly from the `x-y` points
-  in the `x-y-theta` path using `z = terrain_height(x, y)`.
+Run syntax checks:
+
+```bash
+python3 -m py_compile draw_volcano_platform.py
+python3 -m py_compile vtk_xytheta_viewer.py
+python3 -m py_compile legacy_single_frustum/draw_volcano_platform.py
+```
+
+Generate the default static outputs:
+
+```bash
+python3 draw_volcano_platform.py --make-xytheta
+```
+
+## Notes on Matplotlib Performance
+
+Matplotlib 3D rendering is CPU based and can be slow when dragging dense 3D
+surfaces or voxel plots. For smoother interactive rotation, use the VTK viewer
+for `x-y-theta`, or lower the rendering resolution parameters when using
+Matplotlib with `--show`.

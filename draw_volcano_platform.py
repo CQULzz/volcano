@@ -30,7 +30,9 @@ DEFAULT_PLANE_HALF_EXTENT = 9.0
 DEFAULT_SURFACE_COLOR = "#b8c0c8"
 DEFAULT_EDGE_COLOR = "#7f878f"
 DEFAULT_EDGE_WIDTH = 0.04
-DEFAULT_SURFACE_SAMPLES = 220
+DEFAULT_SURFACE_SAMPLES = 90
+DEFAULT_FRUSTUM_RADIAL_SAMPLES = 180
+DEFAULT_FRUSTUM_ANGULAR_SAMPLES = 240
 
 DEFAULT_TRAVERSABILITY_THRESHOLD = 0.8
 DEFAULT_XYTHETA_GRID_SIZE = 52
@@ -460,11 +462,34 @@ def find_path_array(
     return np.array([[x_centers[i], y_centers[j], theta_centers[k]] for i, j, k in path])
 
 
+def frustum_surface_mesh(
+    cone: ConeSpec,
+    radial_samples: int,
+    angular_samples: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    radius = np.linspace(0.0, cone.base_radius, radial_samples)
+    angle = np.linspace(0.0, 2.0 * math.pi, angular_samples + 1)
+    r_grid, angle_grid = np.meshgrid(radius, angle, indexing="ij")
+    x = cone.center[0] + r_grid * np.cos(angle_grid)
+    y = cone.center[1] + r_grid * np.sin(angle_grid)
+    z = frustum_height_profile(
+        r_grid,
+        cone.base_radius,
+        cone.top_radius,
+        cone.height,
+        cone.base_blend,
+        cone.top_blend,
+    )
+    return x, y, z
+
+
 def draw_scene_terrain(
     output: Path,
     cones: tuple[ConeSpec, ConeSpec],
     plane_half_extent: float,
     surface_samples: int,
+    frustum_radial_samples: int,
+    frustum_angular_samples: int,
     surface_color: str,
     edge_color: str,
     edge_width: float,
@@ -484,8 +509,8 @@ def draw_scene_terrain(
     import matplotlib.pyplot as plt
 
     axis = np.linspace(-plane_half_extent, plane_half_extent, surface_samples)
-    x, y = np.meshgrid(axis, axis)
-    z = scene_height(x, y, cones)
+    x, y = np.meshgrid(axis, axis, indexing="ij")
+    z = np.zeros_like(x)
     max_height = max(cone.height for cone in cones)
 
     fig = plt.figure(figsize=(9, 7.5), dpi=150)
@@ -498,9 +523,30 @@ def draw_scene_terrain(
         edgecolor=edge_color,
         linewidth=edge_width,
         antialiased=True,
-        alpha=0.88,
+        alpha=0.64,
+        rstride=1,
+        cstride=1,
         zorder=1,
     )
+    for cone in cones:
+        cone_x, cone_y, cone_z = frustum_surface_mesh(
+            cone,
+            frustum_radial_samples,
+            frustum_angular_samples,
+        )
+        ax.plot_surface(
+            cone_x,
+            cone_y,
+            cone_z,
+            color=surface_color,
+            edgecolor=edge_color,
+            linewidth=edge_width * 0.65,
+            antialiased=True,
+            alpha=0.96,
+            rstride=1,
+            cstride=1,
+            zorder=2,
+        )
 
     if path_array is not None and len(path_array) > 0:
         path_x = path_array[:, 0]
@@ -699,6 +745,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--edge-color", default=DEFAULT_EDGE_COLOR)
     parser.add_argument("--edge-width", type=float, default=DEFAULT_EDGE_WIDTH)
     parser.add_argument("--surface-samples", type=int, default=DEFAULT_SURFACE_SAMPLES)
+    parser.add_argument("--frustum-radial-samples", type=int, default=DEFAULT_FRUSTUM_RADIAL_SAMPLES)
+    parser.add_argument("--frustum-angular-samples", type=int, default=DEFAULT_FRUSTUM_ANGULAR_SAMPLES)
     parser.add_argument("--elevation", type=float, default=25.0)
     parser.add_argument("--azimuth", type=float, default=-48.0)
 
@@ -732,6 +780,10 @@ def validate_args(args: argparse.Namespace, cones: tuple[ConeSpec, ConeSpec]) ->
     validate_scene(cones, args.plane_half_extent)
     if args.surface_samples < 20:
         raise ValueError("--surface-samples must be at least 20.")
+    if args.frustum_radial_samples < 24:
+        raise ValueError("--frustum-radial-samples must be at least 24.")
+    if args.frustum_angular_samples < 32:
+        raise ValueError("--frustum-angular-samples must be at least 32.")
     if args.traversability_threshold < 0:
         raise ValueError("--traversability-threshold must be greater than or equal to 0.")
     if args.make_xytheta:
@@ -771,6 +823,8 @@ def main() -> None:
         cones,
         args.plane_half_extent,
         args.surface_samples,
+        args.frustum_radial_samples,
+        args.frustum_angular_samples,
         args.surface_color,
         args.edge_color,
         args.edge_width,
@@ -815,6 +869,8 @@ def main() -> None:
                 cones,
                 args.plane_half_extent,
                 args.surface_samples,
+                args.frustum_radial_samples,
+                args.frustum_angular_samples,
                 args.surface_color,
                 args.edge_color,
                 args.edge_width,
