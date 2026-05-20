@@ -6,6 +6,32 @@ It started as a simple volcano-like platform drawing script and now includes a
 two-platform scene, A* path search in a 3D traversability grid, synchronized
 terrain projection, and an optional GPU-backed VTK viewer.
 
+## Run Commands
+
+Use these commands from the repository root:
+
+```bash
+# Generate all default static outputs.
+python3 generate_two_frustum_traversability.py --make-xytheta
+
+# Generate outputs and keep Matplotlib windows open for manual rotation.
+python3 generate_two_frustum_traversability.py --make-xytheta --show
+
+# Open the GPU-backed interactive X-Y-Theta viewer.
+python3 view_two_frustum_traversability_vtk.py
+
+# Run the preserved single-frustum version.
+python3 legacy_single_frustum/generate_single_frustum_traversability.py --make-xytheta
+```
+
+Default two-frustum output files:
+
+```text
+two_frustum_terrain.png
+two_frustum_xytheta_traversability.png
+two_frustum_xyz_path_projection.png
+```
+
 ## What This Project Does
 
 The main script builds a large flat plane with two smooth frustums. Each
