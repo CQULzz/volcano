@@ -241,20 +241,19 @@ traversable.
 volume. Larger values make the A* grid more detailed but slower.
 
 `--xytheta-theta-samples` controls the number of heading slices between
-`0` and `360` degrees.
+`0` and `360` degrees. The default is `360`, so each theta state is spaced by
+`1` degree.
 
-`--xytheta-heading-tolerance` controls how closely the actual grid movement
-direction must match the state's `theta`. The default is `25` degrees. You can
-try strict mode:
+The A* planner uses heading-aligned XY motion primitives. It can rotate in
+place between neighboring theta states, and each spatial move follows the
+current theta with `cos(theta), sin(theta)`. With the default `360` theta
+samples, the `1` degree theta state therefore has a `1` degree XY motion
+primitive, the `2` degree state has a `2` degree primitive, and so on.
 
-```bash
-python3 generate_two_frustum_traversability.py --make-xytheta \
-  --xytheta-heading-tolerance 0
-```
-
-Strict mode may fail to find a path on the default Cartesian 8-neighbor grid.
-That means the discrete model has no connected route under the exact heading
-constraint, not that the height derivative formula changed.
+`--xytheta-heading-tolerance` is retained for command-line compatibility. The
+current motion-primitive planner keeps spatial movement direction equal to the
+state theta, so the spatial heading mismatch is zero up to floating-point
+roundoff.
 
 ## Custom Start and Goal
 
@@ -263,7 +262,7 @@ right platform top center:
 
 ```text
 start = (-4.5, 0.0, 0 deg)
-goal  = ( 4.5, 0.0, 0 deg)
+goal  = ( 4.5, 0.0)
 ```
 
 You can override them:
@@ -271,16 +270,54 @@ You can override them:
 ```bash
 python3 generate_two_frustum_traversability.py --make-xytheta \
   --xytheta-path-start -4.5 0 0 \
-  --xytheta-path-goal 4.5 0 0
+  --xytheta-path-goal 4.5 0
 ```
 
-The three values are:
+The start values are:
 
 ```text
 X Y THETA_DEGREES
 ```
 
+The goal only needs:
+
+```text
+X Y
+```
+
+For backwards compatibility, `--xytheta-path-goal X Y THETA_DEGREES` is still
+accepted, but the final theta is ignored by the planner.
+
+To compare both endpoint conventions in the same output images, use:
+
+```bash
+python3 generate_two_frustum_traversability.py --make-xytheta \
+  --xytheta-path-goal 4.5 0 0 \
+  --compare-goal-theta
+```
+
+The strict `(x, y, theta)` path is red. The ignore-final-theta `(x, y)` path is
+green. The comparison is drawn in both the `x-y-theta` volume image and the
+synchronized `x-y-z` terrain image.
+
 ## VTK GPU Viewer
+
+Open the interactive `x-y-theta` volume:
+
+```bash
+python3 view_two_frustum_traversability_vtk.py \
+  --compare-goal-theta \
+  --xytheta-path-goal 4.5 0 0
+```
+
+Open the interactive `x-y-z` terrain with the same red/green path comparison:
+
+```bash
+python3 view_two_frustum_traversability_vtk.py \
+  --space xyz \
+  --compare-goal-theta \
+  --xytheta-path-goal 4.5 0 0
+```
 
 The VTK viewer uses the same terrain and traversability logic as the static
 Matplotlib script, but renders the volume through VTK.

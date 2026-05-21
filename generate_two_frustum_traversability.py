@@ -36,16 +36,17 @@ DEFAULT_FRUSTUM_ANGULAR_SAMPLES = 240
 
 DEFAULT_TRAVERSABILITY_THRESHOLD = 0.8
 DEFAULT_XYTHETA_GRID_SIZE = 52
-DEFAULT_XYTHETA_THETA_SAMPLES = 72
+DEFAULT_XYTHETA_THETA_SAMPLES = 360
 DEFAULT_XYTHETA_COLOR = "#62b978"
 DEFAULT_XYTHETA_ALPHA = 0.14
 DEFAULT_XYTHETA_UNTRAVERSABLE_COLOR = "#e05249"
 DEFAULT_XYTHETA_UNTRAVERSABLE_ALPHA = 0.68
 DEFAULT_XYTHETA_PATH_COLOR = "#d92525"
 DEFAULT_XYTHETA_PATH_WIDTH = 6.0
-DEFAULT_XYTHETA_HEADING_TOLERANCE = 25.0
+DEFAULT_XYTHETA_HEADING_TOLERANCE = 0.0
 DEFAULT_XYZ_PATH_OUTPUT = "two_frustum_xyz_path_projection.png"
-HEADING_EPSILON = 1e-9
+COMPARE_STRICT_PATH_COLOR = "#d92525"
+COMPARE_IGNORE_THETA_PATH_COLOR = "#1f9d55"
 
 
 @dataclass(frozen=True)
@@ -304,6 +305,20 @@ def nearest_center_index(values: np.ndarray, target: float) -> int:
     return int(np.argmin(np.abs(values - target)))
 
 
+def nearest_angle_index(values: np.ndarray, target: float) -> int:
+    distance = np.abs(((values - target + 180.0) % 360.0) - 180.0)
+    return int(np.argmin(distance))
+
+
+def coordinate_to_cell_index(edges: np.ndarray, value: float) -> int | None:
+    if value < edges[0] or value > edges[-1]:
+        return None
+    index = int(np.searchsorted(edges, value, side="right") - 1)
+    if index == len(edges) - 1:
+        index -= 1
+    return index
+
+
 def nearest_traversable_index(
     traversable: np.ndarray,
     x_centers: np.ndarray,
@@ -314,7 +329,7 @@ def nearest_traversable_index(
 ) -> tuple[int, int, int]:
     ix = nearest_center_index(x_centers, point[0])
     iy = nearest_center_index(y_centers, point[1])
-    it = nearest_center_index(theta_centers, point[2])
+    it = nearest_angle_index(theta_centers, point[2])
     if traversable[ix, iy, it]:
         return ix, iy, it
 
@@ -324,96 +339,126 @@ def nearest_traversable_index(
 
     dx = x_centers[indices[:, 0]] - point[0]
     dy = y_centers[indices[:, 1]] - point[1]
-    dt = (theta_centers[indices[:, 2]] - point[2]) * theta_weight
+    dt = (((theta_centers[indices[:, 2]] - point[2] + 180.0) % 360.0) - 180.0) * theta_weight
     nearest = indices[int(np.argmin(dx * dx + dy * dy + dt * dt))]
     return int(nearest[0]), int(nearest[1]), int(nearest[2])
-
-
-def angle_distance_degrees(a: float, b: float) -> float:
-    return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
 def find_traversable_path(
     traversable: np.ndarray,
     start: tuple[int, int, int],
-    goal: tuple[int, int, int],
+    goal: tuple[int, ...],
+    x_edges: np.ndarray,
+    y_edges: np.ndarray,
+    x_centers: np.ndarray,
+    y_centers: np.ndarray,
     theta_centers: np.ndarray,
     xy_spacing: float,
     theta_spacing: float,
     theta_weight: float,
-    heading_tolerance: float,
-) -> list[tuple[int, int, int]]:
+    match_goal_theta: bool,
+) -> np.ndarray:
     shape = traversable.shape
     g_score = np.full(shape, np.inf)
     visited = np.zeros(shape, dtype=bool)
-    came_from: dict[tuple[int, int, int], tuple[int, int, int]] = {}
+    parent = np.full(shape + (3,), -1, dtype=np.int32)
+    pose_x = np.full(shape, np.nan)
+    pose_y = np.full(shape, np.nan)
 
-    neighbors = [
-        (dx, dy, dt)
-        for dx in (-1, 0, 1)
-        for dy in (-1, 0, 1)
-        for dt in (-1, 0, 1)
-        if not (dx == 0 and dy == 0 and dt == 0)
-    ]
+    goal_xy = (goal[0], goal[1])
+    goal_x = float(x_centers[goal_xy[0]])
+    goal_y = float(y_centers[goal_xy[1]])
+    goal_theta = goal[2] if match_goal_theta else None
+    rotation_cost = theta_spacing * theta_weight
 
-    def step_cost(dx: int, dy: int, dt: int) -> float:
-        return math.sqrt(
-            (dx * xy_spacing) ** 2
-            + (dy * xy_spacing) ** 2
-            + (dt * theta_spacing * theta_weight) ** 2
-        )
-
-    def heuristic(node: tuple[int, int, int]) -> float:
-        dx = (node[0] - goal[0]) * xy_spacing
-        dy = (node[1] - goal[1]) * xy_spacing
-        raw_dt = abs(node[2] - goal[2])
+    def heuristic(node: tuple[int, int, int], x: float, y: float) -> float:
+        dx = x - goal_x
+        dy = y - goal_y
+        if goal_theta is None:
+            return math.sqrt(dx * dx + dy * dy)
+        raw_dt = abs(node[2] - goal_theta)
         dt = min(raw_dt, shape[2] - raw_dt) * theta_spacing * theta_weight
         return math.sqrt(dx * dx + dy * dy + dt * dt)
 
+    def reached_goal(node: tuple[int, int, int]) -> bool:
+        if goal_theta is None:
+            return node[:2] == goal_xy
+        return node == goal
+
+    pose_x[start] = float(x_centers[start[0]])
+    pose_y[start] = float(y_centers[start[1]])
     g_score[start] = 0.0
-    frontier: list[tuple[float, tuple[int, int, int]]] = [(heuristic(start), start)]
+    frontier: list[tuple[float, tuple[int, int, int]]] = [
+        (heuristic(start, pose_x[start], pose_y[start]), start)
+    ]
 
     while frontier:
         _, current = heapq.heappop(frontier)
         if visited[current]:
             continue
-        if current == goal:
-            path = [current]
-            while current in came_from:
-                current = came_from[current]
-                path.append(current)
+        current_x = float(pose_x[current])
+        current_y = float(pose_y[current])
+        if reached_goal(current):
+            path = [
+                (
+                    current_x,
+                    current_y,
+                    float(theta_centers[current[2]]),
+                )
+            ]
+            while parent[current][0] >= 0:
+                previous = parent[current]
+                current = (int(previous[0]), int(previous[1]), int(previous[2]))
+                path.append(
+                    (
+                        float(pose_x[current]),
+                        float(pose_y[current]),
+                        float(theta_centers[current[2]]),
+                    )
+                )
             path.reverse()
-            return path
+            return np.array(path, dtype=float)
 
         visited[current] = True
-        for dx, dy, dt in neighbors:
-            neighbor = (current[0] + dx, current[1] + dy, (current[2] + dt) % shape[2])
-            if not (
-                0 <= neighbor[0] < shape[0]
-                and 0 <= neighbor[1] < shape[1]
-            ):
-                continue
 
-            if dx != 0 or dy != 0:
-                movement_angle = math.degrees(math.atan2(dy, dx)) % 360.0
-                current_heading = float(theta_centers[current[2]])
-                next_heading = float(theta_centers[neighbor[2]])
-                if (
-                    angle_distance_degrees(movement_angle, current_heading) > heading_tolerance + HEADING_EPSILON
-                    or angle_distance_degrees(movement_angle, next_heading) > heading_tolerance + HEADING_EPSILON
-                ):
-                    continue
-
+        for dt in (-1, 1):
+            neighbor = (current[0], current[1], (current[2] + dt) % shape[2])
             if not traversable[neighbor] or visited[neighbor]:
                 continue
-
-            candidate_score = g_score[current] + step_cost(dx, dy, dt)
+            candidate_score = g_score[current] + rotation_cost
             if candidate_score < g_score[neighbor]:
-                came_from[neighbor] = current
+                parent[neighbor] = current
                 g_score[neighbor] = candidate_score
-                heapq.heappush(frontier, (candidate_score + heuristic(neighbor), neighbor))
+                pose_x[neighbor] = current_x
+                pose_y[neighbor] = current_y
+                heapq.heappush(
+                    frontier,
+                    (candidate_score + heuristic(neighbor, current_x, current_y), neighbor),
+                )
 
-    raise ValueError("Could not find a traversable path between the selected X-Y-Theta endpoints.")
+        heading = math.radians(float(theta_centers[current[2]]))
+        next_x = current_x + xy_spacing * math.cos(heading)
+        next_y = current_y + xy_spacing * math.sin(heading)
+        ix = coordinate_to_cell_index(x_edges, next_x)
+        iy = coordinate_to_cell_index(y_edges, next_y)
+        if ix is None or iy is None:
+            continue
+
+        neighbor = (ix, iy, current[2])
+        if not traversable[neighbor] or visited[neighbor]:
+            continue
+        candidate_score = g_score[current] + xy_spacing
+        if candidate_score < g_score[neighbor]:
+            parent[neighbor] = current
+            g_score[neighbor] = candidate_score
+            pose_x[neighbor] = next_x
+            pose_y[neighbor] = next_y
+            heapq.heappush(
+                frontier,
+                (candidate_score + heuristic(neighbor, next_x, next_y), neighbor),
+            )
+
+    raise ValueError("Could not find a traversable path between the selected start pose and goal X-Y point.")
 
 
 def find_path_array(
@@ -422,10 +467,12 @@ def find_path_array(
     y_edges: np.ndarray,
     theta_edges: np.ndarray,
     path_start: tuple[float, float, float],
-    path_goal: tuple[float, float, float],
+    path_goal: tuple[float, ...],
     plane_half_extent: float,
     heading_tolerance: float,
+    match_goal_theta: bool = False,
 ) -> np.ndarray:
+    del heading_tolerance
     x_centers = 0.5 * (x_edges[:-1] + x_edges[1:])
     y_centers = 0.5 * (y_edges[:-1] + y_edges[1:])
     theta_centers = 0.5 * (theta_edges[:-1] + theta_edges[1:])
@@ -441,25 +488,38 @@ def find_path_array(
         path_start,
         theta_weight,
     )
-    goal_index = nearest_traversable_index(
-        traversable,
-        x_centers,
-        y_centers,
-        theta_centers,
-        path_goal,
-        theta_weight,
-    )
+    if match_goal_theta:
+        goal_theta = path_goal[2] if len(path_goal) >= 3 else 0.0
+        goal_index = nearest_traversable_index(
+            traversable,
+            x_centers,
+            y_centers,
+            theta_centers,
+            (path_goal[0], path_goal[1], goal_theta),
+            theta_weight,
+        )
+    else:
+        goal_index = (
+            nearest_center_index(x_centers, path_goal[0]),
+            nearest_center_index(y_centers, path_goal[1]),
+        )
+        if not np.any(traversable[goal_index[0], goal_index[1], :]):
+            raise ValueError("No traversable heading exists at the selected goal X-Y point.")
     path = find_traversable_path(
         traversable,
         start_index,
         goal_index,
+        x_edges,
+        y_edges,
+        x_centers,
+        y_centers,
         theta_centers,
         xy_spacing,
         theta_spacing,
         theta_weight,
-        heading_tolerance,
+        match_goal_theta,
     )
-    return np.array([[x_centers[i], y_centers[j], theta_centers[k]] for i, j, k in path])
+    return path
 
 
 def frustum_surface_mesh(
@@ -500,6 +560,7 @@ def draw_scene_terrain(
     path_color: str = DEFAULT_XYTHETA_PATH_COLOR,
     path_width: float = DEFAULT_XYTHETA_PATH_WIDTH,
     title: str = "Two Smooth Frustums on a Large Plane",
+    path_overlays: tuple[tuple[np.ndarray, str, float], ...] | None = None,
 ) -> None:
     import matplotlib
 
@@ -548,16 +609,21 @@ def draw_scene_terrain(
             zorder=2,
         )
 
-    if path_array is not None and len(path_array) > 0:
-        path_x = path_array[:, 0]
-        path_y = path_array[:, 1]
+    if path_overlays is None and path_array is not None:
+        path_overlays = ((path_array, path_color, path_width),)
+
+    for overlay_path, overlay_color, overlay_width in path_overlays or ():
+        if len(overlay_path) == 0:
+            continue
+        path_x = overlay_path[:, 0]
+        path_y = overlay_path[:, 1]
         path_z = scene_height(path_x, path_y, cones)
         ax.plot(
             path_x,
             path_y,
             path_z,
-            color=path_color,
-            linewidth=max(2.0, path_width * 0.65),
+            color=overlay_color,
+            linewidth=max(2.0, overlay_width * 0.65),
             solid_capstyle="round",
             zorder=10,
         )
@@ -565,7 +631,7 @@ def draw_scene_terrain(
             [path_x[0], path_x[-1]],
             [path_y[0], path_y[-1]],
             [path_z[0], path_z[-1]],
-            color=path_color,
+            color=overlay_color,
             s=42,
             depthshade=False,
             zorder=11,
@@ -602,14 +668,15 @@ def draw_xytheta_traversability_volume(
     untraversable_alpha: float,
     draw_path: bool,
     path_start: tuple[float, float, float],
-    path_goal: tuple[float, float, float],
+    path_goal: tuple[float, ...],
     path_color: str,
     path_width: float,
     heading_tolerance: float,
     elevation: float,
     azimuth: float,
     show: bool,
-) -> np.ndarray | None:
+    compare_goal_theta: bool = False,
+) -> np.ndarray | dict[str, np.ndarray] | None:
     import matplotlib
 
     if not show:
@@ -651,7 +718,7 @@ def draw_xytheta_traversability_volume(
 
     path_array = None
     if draw_path:
-        path_array = find_path_array(
+        ignore_theta_path = find_path_array(
             traversable,
             x_edges,
             y_edges,
@@ -661,24 +728,49 @@ def draw_xytheta_traversability_volume(
             plane_half_extent,
             heading_tolerance,
         )
-        ax.plot(
-            path_array[:, 0],
-            path_array[:, 1],
-            path_array[:, 2],
-            color=path_color,
-            linewidth=path_width,
-            solid_capstyle="round",
-            zorder=10,
-        )
-        ax.scatter(
-            [path_array[0, 0], path_array[-1, 0]],
-            [path_array[0, 1], path_array[-1, 1]],
-            [path_array[0, 2], path_array[-1, 2]],
-            color=path_color,
-            s=36,
-            depthshade=False,
-            zorder=11,
-        )
+        if compare_goal_theta:
+            strict_theta_path = find_path_array(
+                traversable,
+                x_edges,
+                y_edges,
+                theta_edges,
+                path_start,
+                path_goal,
+                plane_half_extent,
+                heading_tolerance,
+                match_goal_theta=True,
+            )
+            path_array = {
+                "strict": strict_theta_path,
+                "ignore": ignore_theta_path,
+            }
+            path_overlays = (
+                (strict_theta_path, COMPARE_STRICT_PATH_COLOR, path_width),
+                (ignore_theta_path, COMPARE_IGNORE_THETA_PATH_COLOR, path_width * 0.72),
+            )
+        else:
+            path_array = ignore_theta_path
+            path_overlays = ((ignore_theta_path, path_color, path_width),)
+
+        for overlay_path, overlay_color, overlay_width in path_overlays:
+            ax.plot(
+                overlay_path[:, 0],
+                overlay_path[:, 1],
+                overlay_path[:, 2],
+                color=overlay_color,
+                linewidth=overlay_width,
+                solid_capstyle="round",
+                zorder=10,
+            )
+            ax.scatter(
+                [overlay_path[0, 0], overlay_path[-1, 0]],
+                [overlay_path[0, 1], overlay_path[-1, 1]],
+                [overlay_path[0, 2], overlay_path[-1, 2]],
+                color=overlay_color,
+                s=36,
+                depthshade=False,
+                zorder=11,
+            )
 
     ax.set_title(f"Traversable Volume in X-Y-Theta (threshold={threshold:g})", pad=14)
     ax.set_xlabel("X")
@@ -760,7 +852,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--xytheta-untraversable-alpha", type=float, default=DEFAULT_XYTHETA_UNTRAVERSABLE_ALPHA)
     parser.add_argument("--no-xytheta-path", action="store_true")
     parser.add_argument("--xytheta-path-start", type=float, nargs=3, default=None, metavar=("X", "Y", "THETA"))
-    parser.add_argument("--xytheta-path-goal", type=float, nargs=3, default=None, metavar=("X", "Y", "THETA"))
+    parser.add_argument("--xytheta-path-goal", type=float, nargs="+", default=None, metavar=("X", "Y"))
     parser.add_argument("--xytheta-path-color", default=DEFAULT_XYTHETA_PATH_COLOR)
     parser.add_argument("--xytheta-path-width", type=float, default=DEFAULT_XYTHETA_PATH_WIDTH)
     parser.add_argument("--xytheta-heading-tolerance", type=float, default=DEFAULT_XYTHETA_HEADING_TOLERANCE)
@@ -772,6 +864,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-sync-xyz", action="store_true")
     parser.add_argument("--xyz-elevation", type=float, default=26.0)
     parser.add_argument("--xyz-azimuth", type=float, default=-52.0)
+    parser.add_argument(
+        "--compare-goal-theta",
+        action="store_true",
+        help="Draw strict goal-theta and ignore-goal-theta paths together.",
+    )
     parser.add_argument("--show", action="store_true")
     return parser.parse_args()
 
@@ -799,6 +896,8 @@ def validate_args(args: argparse.Namespace, cones: tuple[ConeSpec, ConeSpec]) ->
             raise ValueError("--xytheta-path-width must be greater than 0.")
         if not 0.0 <= args.xytheta_heading_tolerance <= 180.0:
             raise ValueError("--xytheta-heading-tolerance must be between 0 and 180 degrees.")
+        if args.xytheta_path_goal is not None and len(args.xytheta_path_goal) not in (2, 3):
+            raise ValueError("--xytheta-path-goal expects X Y, or X Y THETA for backwards compatibility.")
 
 
 def main() -> None:
@@ -815,7 +914,6 @@ def main() -> None:
     path_goal = tuple(args.xytheta_path_goal) if args.xytheta_path_goal is not None else (
         right.center[0],
         right.center[1],
-        0.0,
     )
 
     draw_scene_terrain(
@@ -860,10 +958,19 @@ def main() -> None:
             args.xytheta_elevation,
             args.xytheta_azimuth,
             args.show,
+            args.compare_goal_theta,
         )
         print(f"Saved X-Y-Theta traversability volume: {args.xytheta_output}")
 
         if not args.no_sync_xyz:
+            path_overlays = None
+            single_path_array = path_array
+            if isinstance(path_array, dict):
+                path_overlays = (
+                    (path_array["strict"], COMPARE_STRICT_PATH_COLOR, args.xytheta_path_width),
+                    (path_array["ignore"], COMPARE_IGNORE_THETA_PATH_COLOR, args.xytheta_path_width * 0.72),
+                )
+                single_path_array = None
             draw_scene_terrain(
                 args.xyz_output,
                 cones,
@@ -877,10 +984,15 @@ def main() -> None:
                 args.xyz_elevation,
                 args.xyz_azimuth,
                 args.show,
-                path_array,
+                single_path_array,
                 args.xytheta_path_color,
                 args.xytheta_path_width,
-                "Synchronized Traversable Path on Two-Frustum X-Y-Z Terrain",
+                (
+                    "Strict vs Ignore-Theta Traversable Paths on X-Y-Z Terrain"
+                    if path_overlays is not None
+                    else "Synchronized Traversable Path on Two-Frustum X-Y-Z Terrain"
+                ),
+                path_overlays,
             )
             print(f"Saved synchronized X-Y-Z path image: {args.xyz_output}")
 
