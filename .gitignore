@@ -7,3 +7,5 @@ __pycache__/
 # Generated visual outputs.
 *.png
 *.gif
+*.mp4
+*.pdf

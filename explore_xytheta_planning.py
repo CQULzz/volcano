@@ -39,7 +39,6 @@ DEFAULT_ANIMATION_STRIDE = 5
 DEFAULT_ANIMATION_INTERVAL_MS = 90
 DEFAULT_ANIMATION_MAX_FRAMES = 220
 DEFAULT_XYTHETA_ANIMATION_THETA_STRIDE = 10
-DEFAULT_PLANNER = "vgraph"
 DEFAULT_VGRAPH_APPROX_EPSILON = 1.0
 DEFAULT_VGRAPH_MIN_NODE_SEPARATION_CELLS = 2
 DEFAULT_VGRAPH_MAX_EDGE_LENGTH = 0.0
@@ -318,28 +317,6 @@ def in_goal_region(
     if math.hypot(float(pose[0]) - goal_xy[0], float(pose[1]) - goal_xy[1]) <= goal_reach_radius:
         return True
     return in_goal_cell(pose, goal_xy, x_edges, y_edges, x_centers, y_centers)
-
-
-def find_known_path(
-    known_traversable: np.ndarray,
-    x_edges: np.ndarray,
-    y_edges: np.ndarray,
-    theta_edges: np.ndarray,
-    start_pose: tuple[float, float, float],
-    goal_xy: tuple[float, float],
-    plane_half_extent: float,
-) -> np.ndarray:
-    return terrain.find_path_array(
-        known_traversable,
-        x_edges,
-        y_edges,
-        theta_edges,
-        start_pose,
-        goal_xy,
-        plane_half_extent,
-        terrain.DEFAULT_XYTHETA_HEADING_TOLERANCE,
-        match_goal_theta=False,
-    )
 
 
 def cell_in_bounds(cell: tuple[int, int], shape: tuple[int, int]) -> bool:
@@ -1403,7 +1380,6 @@ def run_exploration(
     max_iterations: int,
     frontier_candidates: int,
     frontier_goal_weight: float,
-    planner: str,
     vgraph_approx_epsilon: float,
     vgraph_min_node_separation_cells: int,
     vgraph_max_edge_length: float,
@@ -1430,9 +1406,7 @@ def run_exploration(
     frames: list[ExplorationFrame] = []
     reveal_known_cells(known_xy, x_centers, y_centers, current_pose, sensor_radius)
 
-    def snapshot_builder(pose: np.ndarray, observed_known_xy: np.ndarray) -> VGraphSnapshot | None:
-        if planner != "vgraph":
-            return None
+    def snapshot_builder(pose: np.ndarray, observed_known_xy: np.ndarray) -> VGraphSnapshot:
         snapshot, _ = build_vgraph_plan(
             full_traversable,
             x_edges,
@@ -1472,101 +1446,10 @@ def run_exploration(
 
     for iteration in range(max_iterations):
         iterations_done = iteration + 1
-        known_traversable = full_traversable & known_xy[:, :, None]
-
         if in_goal_region(current_pose, goal_xy, goal_reach_radius, x_edges, y_edges, x_centers, y_centers):
             reached_goal = True
             status = "goal region reached"
             break
-
-        if planner == "legacy-frontier":
-            try:
-                goal_path = find_known_path(
-                    known_traversable,
-                    x_edges,
-                    y_edges,
-                    theta_edges,
-                    tuple(current_pose),
-                    goal_xy,
-                    plane_half_extent,
-                )
-                path, current_pose = execute_segment(
-                    path,
-                    goal_path,
-                    known_xy,
-                    x_centers,
-                    y_centers,
-                    traversable_xy,
-                    sensor_radius,
-                    frames,
-                    goal_xy,
-                    "goal",
-                    iterations_done,
-                )
-                reached_goal = True
-                status = "goal reached"
-                break
-            except ValueError:
-                pass
-
-            frontier_xy = compute_frontier_mask(known_xy, traversable_xy)
-            candidates = sorted_frontier_points(
-                frontier_xy,
-                x_centers,
-                y_centers,
-                current_pose,
-                goal_xy,
-                frontier_candidates,
-                frontier_goal_weight,
-            )
-            if not candidates:
-                status = "no frontier remains"
-                break
-
-            selected_path = None
-            frontier_goal = goal_xy
-            for candidate_goal in candidates:
-                try:
-                    selected_path = find_known_path(
-                        known_traversable,
-                        x_edges,
-                        y_edges,
-                        theta_edges,
-                        tuple(current_pose),
-                        candidate_goal,
-                        plane_half_extent,
-                    )
-                    frontier_goal = candidate_goal
-                    break
-                except ValueError:
-                    continue
-
-            if selected_path is None:
-                status = "no reachable frontier"
-                break
-
-            segment = prefix_by_spatial_steps(selected_path, execute_spatial_steps)
-            if len(segment) <= 1:
-                status = "frontier path made no progress"
-                break
-            path, current_pose = execute_segment(
-                path,
-                segment,
-                known_xy,
-                x_centers,
-                y_centers,
-                traversable_xy,
-                sensor_radius,
-                frames,
-                frontier_goal,
-                "frontier",
-                iterations_done,
-            )
-            if in_goal_region(current_pose, goal_xy, goal_reach_radius, x_edges, y_edges, x_centers, y_centers):
-                reached_goal = True
-                status = "goal region reached"
-                break
-            continue
 
         vgraph_snapshot, vgraph_candidates = build_vgraph_plan(
             full_traversable,
@@ -2489,7 +2372,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-iterations", type=int, default=DEFAULT_MAX_ITERATIONS)
     parser.add_argument("--frontier-candidates", type=int, default=DEFAULT_FRONTIER_CANDIDATES)
     parser.add_argument("--frontier-goal-weight", type=float, default=DEFAULT_FRONTIER_GOAL_WEIGHT)
-    parser.add_argument("--planner", choices=("vgraph", "legacy-frontier"), default=DEFAULT_PLANNER)
     parser.add_argument("--vgraph-approx-epsilon", type=float, default=DEFAULT_VGRAPH_APPROX_EPSILON)
     parser.add_argument("--vgraph-min-node-separation-cells", type=int, default=DEFAULT_VGRAPH_MIN_NODE_SEPARATION_CELLS)
     parser.add_argument("--vgraph-max-edge-length", type=float, default=DEFAULT_VGRAPH_MAX_EDGE_LENGTH)
@@ -2566,7 +2448,6 @@ def main() -> None:
         args.max_iterations,
         args.frontier_candidates,
         args.frontier_goal_weight,
-        args.planner,
         args.vgraph_approx_epsilon,
         args.vgraph_min_node_separation_cells,
         args.vgraph_max_edge_length,
@@ -2626,28 +2507,27 @@ def main() -> None:
             args.animation_max_frames,
             args.xytheta_animation_theta_stride,
         )
-        if args.planner == "vgraph":
-            draw_vgraph_debug_animation(
-                args.debug_video_output,
-                args.debug_mp4_output,
-                result,
-                full_traversable,
-                x_edges,
-                y_edges,
-                theta_edges,
-                traversable_xy,
-                cones,
-                args.plane_half_extent,
-                args.sensor_radius,
-                tuple(args.start),
-                tuple(args.goal),
-                args.animation_stride,
-                args.animation_interval,
-                args.animation_max_frames,
-                args.xytheta_animation_theta_stride,
-            )
+        draw_vgraph_debug_animation(
+            args.debug_video_output,
+            args.debug_mp4_output,
+            result,
+            full_traversable,
+            x_edges,
+            y_edges,
+            theta_edges,
+            traversable_xy,
+            cones,
+            args.plane_half_extent,
+            args.sensor_radius,
+            tuple(args.start),
+            tuple(args.goal),
+            args.animation_stride,
+            args.animation_interval,
+            args.animation_max_frames,
+            args.xytheta_animation_theta_stride,
+        )
 
-    print(f"Planner: {args.planner}")
+    print("Planner: vgraph")
     print(f"Exploration status: {result.status}")
     print(f"Reached goal: {result.reached_goal}")
     print(f"Iterations: {result.iterations}")
@@ -2659,9 +2539,8 @@ def main() -> None:
     if args.animate:
         print(f"Saved exploration animation: {args.animation_output}")
         print(f"Saved X-Y-Theta exploration animation: {args.xytheta_animation_output}")
-        if args.planner == "vgraph":
-            print(f"Saved V-graph debug animation: {args.debug_video_output}")
-            print(f"Saved V-graph debug MP4: {args.debug_mp4_output}")
+        print(f"Saved V-graph debug animation: {args.debug_video_output}")
+        print(f"Saved V-graph debug MP4: {args.debug_mp4_output}")
 
 
 if __name__ == "__main__":
