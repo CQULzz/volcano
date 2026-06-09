@@ -300,6 +300,124 @@ The strict `(x, y, theta)` path is red. The ignore-final-theta `(x, y)` path is
 green. The comparison is drawn in both the `x-y-theta` volume image and the
 synchronized `x-y-z` terrain image.
 
+## Exploration-Style Planning
+
+`explore_xytheta_planning.py` runs a small Air-FAR-inspired exploration demo.
+It does not give the planner the full prior map. The full terrain is used only
+as a simulation oracle for revealing local observations around the current
+pose. The planner itself sees only the currently known `x-y` cells.
+
+```bash
+python3 explore_xytheta_planning.py
+```
+
+The script alternates between:
+
+1. Trying to plan to the real goal in the currently known map.
+2. If that fails, selecting a reachable frontier cell that is biased toward the
+   real goal.
+3. Executing a short prefix of the frontier path.
+4. Revealing nearby cells with the simulated sensor radius and replanning.
+
+The target can be passed as `--goal X Y` or `--goal X Y Z`. Because the terrain
+is represented as `z = height(x, y)`, the `z` value is accepted for XYZ goal
+notation but planning uses the target `x-y` location. In `x-y-theta` space, that
+single XYZ/XY target is treated as the whole goal line:
+
+```text
+{ (x_goal, y_goal, theta) | theta in [0, 360) }
+```
+
+Default outputs:
+
+```text
+exploration_xyz_path.png
+exploration_known_map.png
+```
+
+To see the robot point move step by step, generate an offline animation:
+
+```bash
+python3 explore_xytheta_planning.py --animate
+```
+
+This also writes:
+
+```text
+exploration_walk.gif
+exploration_xytheta_walk.gif
+```
+
+`exploration_walk.gif` shows the exploration process frame by frame. The left
+panel is the planner's current known map: gray is unknown, green is known
+traversable, red is known blocked, and yellow is frontier. The right panel shows
+the executed path on the `x-y-z` terrain.
+
+`exploration_xytheta_walk.gif` shows the same executed exploration in
+`x-y-theta` space. The blue line is the executed `x-y-theta` path, the orange dot
+is the current state, the black vertical line is the final `(x, y)` goal line
+over all theta values, and the yellow points show frontier columns. Use
+`--animation-stride`, `--animation-max-frames`, and `--animation-interval` to
+control the saved animation length and playback speed. Use
+`--xytheta-animation-theta-stride` to control how densely the known
+`x-y-theta` volume is sampled in the GIF background.
+
+## Cylindrical X-Y-Theta Copy
+
+`explore_cylindrical_xytheta_planning.py` is a copy of the exploration script
+for larger coordinate-system experiments. The planner still runs in the original
+`x-y-theta` state space, but the saved figures also remap the state volume into
+two cylindrical views:
+
+```text
+r = R0 + x, theta = original theta, height = y
+r = R0 + y, theta = original theta, height = x
+```
+
+`R0` is a large base radius. Its default is `100.0`, which is much larger than
+the default map half-extent. This keeps the cylindrical radius positive while
+preserving the local variation from `x` or `y`. Override it with
+`--cylindrical-base-radius`.
+
+```bash
+python3 explore_cylindrical_xytheta_planning.py
+```
+
+Additional cylindrical outputs:
+
+```text
+cylindrical_x_as_r_exploration.png
+cylindrical_y_as_r_exploration.png
+```
+
+With animation enabled:
+
+```bash
+python3 explore_cylindrical_xytheta_planning.py --animate
+```
+
+This also writes:
+
+```text
+cylindrical_x_as_r_walk.gif
+cylindrical_y_as_r_walk.gif
+```
+
+Both cylindrical views include the same planning context as the earlier
+`x-y-theta` animation: known traversable samples, frontier columns, the executed
+path, the current state, the active target ring, and the final `(x, y)` goal
+ring over all theta values.
+
+Open the latest cylindrical exploration result in VTK:
+
+```bash
+python3 view_cylindrical_xytheta_vtk.py
+```
+
+The default VTK window shows both cylindrical views side by side. Use
+`--radius-axis x` or `--radius-axis y` to inspect only one view. The default base
+radius is also `100.0`; change it with `--cylindrical-base-radius`.
+
 ## VTK GPU Viewer
 
 Open the interactive `x-y-theta` volume:
